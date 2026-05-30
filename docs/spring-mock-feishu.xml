@@ -1,0 +1,144 @@
+<callout emoji="💡" background-color="light-blue" border-color="blue">
+  <p><b>学习目标：</b>这个项目不是 Spring Boot 应用，而是一个不依赖第三方库的 Mini Spring。它用约 300 行 Java 代码复现 Spring 最核心的运行链路，适合先理解原理，再回到真实 Spring 源码。</p>
+</callout>
+
+<h1>1. 项目定位</h1>
+<p>项目目录：<code>/Users/derek/Documents/Projects/Spring-Mock</code></p>
+<p>运行环境：Java 17。机器当前没有 Maven 和 Gradle，因此项目使用 <code>javac</code> 直接编译，避免安装依赖后才能开始学习。</p>
+
+<grid>
+  <column width-ratio="0.5">
+    <h3>这个项目实现了什么</h3>
+    <ul>
+      <li>组件扫描</li>
+      <li>IoC 容器与 Bean 创建</li>
+      <li><code>@Autowired</code> 字段注入</li>
+      <li>AOP 风格的动态代理</li>
+      <li>简化版 MVC 请求分发</li>
+    </ul>
+  </column>
+  <column width-ratio="0.5">
+    <h3>它刻意省略了什么</h3>
+    <ul>
+      <li>配置文件与环境变量系统</li>
+      <li>Bean Scope、懒加载、循环依赖</li>
+      <li>CGLIB、事务、真实 HTTP Server</li>
+      <li>Spring Boot 自动配置</li>
+    </ul>
+  </column>
+</grid>
+
+<hr/>
+
+<h1>2. 一键运行</h1>
+<pre lang="bash" caption="在项目根目录执行"><code>./run.sh</code></pre>
+<p>脚本会清理旧构建产物、编译源码、执行断言测试，然后运行一次模拟的 HTTP 请求。</p>
+
+<callout emoji="✅" background-color="light-green" border-color="green">
+  <p><b>验证结果：</b>自动化检查已通过。Demo 会输出 IoC Bean 创建、依赖注入、MVC 路由映射、AOP before/after 日志，以及最终响应。</p>
+</callout>
+
+<hr/>
+
+<h1>3. 容器启动流程</h1>
+<p>理解 Spring 的关键不是记注解，而是理解容器如何把普通 Java 对象组织成可协作的 Bean。</p>
+
+<whiteboard type="mermaid">
+flowchart TD
+  A[DemoApplication 启动] --&gt; B[扫描 example 包]
+  B --&gt; C[识别 @Service 与 @RestController]
+  C --&gt; D[实例化原始 Bean]
+  D --&gt; E[注入原始依赖]
+  E --&gt; F[BeanPostProcessor 创建 AOP 代理]
+  F --&gt; G[重新注入代理对象]
+  G --&gt; H[MiniDispatcher 注册 GET /hello]
+  H --&gt; I[请求进入 Controller]
+  I --&gt; J[AOP 代理调用 GreetingService]
+  J --&gt; K[返回响应]
+</whiteboard>
+
+<table>
+  <thead>
+    <tr>
+      <th background-color="light-gray">Mini Spring 代码</th>
+      <th background-color="light-gray">对应的 Spring 概念</th>
+      <th background-color="light-gray">阅读重点</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>ApplicationContext.scan()</code></td>
+      <td>Classpath Scanning</td>
+      <td>如何找到带 stereotype 注解的类</td>
+    </tr>
+    <tr>
+      <td><code>createBeans()</code></td>
+      <td>Bean Instantiation</td>
+      <td>容器如何创建对象并保存到 Bean Map</td>
+    </tr>
+    <tr>
+      <td><code>injectDependencies()</code></td>
+      <td>Dependency Injection</td>
+      <td>如何按类型查找 Bean 并写入字段</td>
+    </tr>
+    <tr>
+      <td><code>LoggingProxyFactory</code></td>
+      <td>AOP Proxy</td>
+      <td>为什么接口可以被代理对象替换</td>
+    </tr>
+    <tr>
+      <td><code>MiniDispatcher</code></td>
+      <td>DispatcherServlet</td>
+      <td>如何把路径映射到 Controller 方法</td>
+    </tr>
+  </tbody>
+</table>
+
+<hr/>
+
+<h1>4. 重点源码阅读顺序</h1>
+<ol>
+  <li seq="auto"><code>src/main/java/example/DemoApplication.java</code>：观察启动入口。</li>
+  <li seq="auto"><code>src/main/java/minispring/context/ApplicationContext.java</code>：理解扫描、创建、注入和代理替换。</li>
+  <li seq="auto"><code>src/main/java/minispring/aop/LoggingProxyFactory.java</code>：理解 JDK 动态代理如何拦截方法。</li>
+  <li seq="auto"><code>src/main/java/minispring/web/MiniDispatcher.java</code>：理解路由注册和请求分发。</li>
+  <li seq="auto"><code>src/main/java/example/web/GreetingController.java</code>：观察 Controller 只依赖接口。</li>
+  <li seq="auto"><code>src/main/java/example/service/GreetingServiceImpl.java</code>：观察 Service 内部依赖与 <code>@Logged</code>。</li>
+</ol>
+
+<hr/>
+
+<h1>5. 一次请求发生了什么</h1>
+<pre lang="text" caption="模拟请求"><code>GET /hello?name=Derek</code></pre>
+<ol>
+  <li seq="auto"><code>MiniDispatcher</code> 找到 <code>/hello</code> 对应的 <code>GreetingController.hello()</code>。</li>
+  <li seq="auto">Controller 调用注入进来的 <code>GreetingService</code>。</li>
+  <li seq="auto">这个对象不是原始 Service，而是 JDK 动态代理。</li>
+  <li seq="auto">代理发现目标方法带 <code>@Logged</code>，先输出 before 日志。</li>
+  <li seq="auto">代理调用真实的 <code>GreetingServiceImpl.greet()</code>。</li>
+  <li seq="auto">Service 使用已注入的 <code>ClockService</code> 生成结果。</li>
+  <li seq="auto">代理输出 after 日志，Controller 返回响应。</li>
+</ol>
+
+<callout emoji="❗" background-color="light-yellow" border-color="yellow">
+  <p><b>关键观察：</b>依赖注入和 AOP 不是两个互不相关的功能。容器必须正确安排生命周期：先让目标对象具备依赖，再把代理对象交给调用方。</p>
+</callout>
+
+<hr/>
+
+<h1>6. 建议练习</h1>
+<checkbox done="false">新增 <code>@Repository</code> stereotype，并让组件扫描识别它。</checkbox>
+<checkbox done="false">新增第二个 Controller 和一个新的 <code>@GetMapping</code>。</checkbox>
+<checkbox done="false">给 <code>GreetingService</code> 增加第二个方法，观察哪些方法会输出 AOP 日志。</checkbox>
+<checkbox done="false">故意新增第二个 <code>ClockService</code> 实现，观察容器为什么报 Bean 不唯一。</checkbox>
+<checkbox done="false">实现构造器注入，并对比字段注入的优缺点。</checkbox>
+<checkbox done="false">阅读真实 Spring 中的 <code>ApplicationContext</code>、<code>BeanPostProcessor</code> 和 <code>DispatcherServlet</code>。</checkbox>
+
+<hr/>
+
+<h1>7. 与真实 Spring 的边界</h1>
+<callout emoji="⚠️" background-color="light-red" border-color="red">
+  <p>这个项目用于建立心智模型，不是生产框架。真实 Spring 需要处理大量边界条件，例如 BeanDefinition、Scope、循环依赖、代理选择、事务传播、异常解析、参数绑定和自动配置。</p>
+</callout>
+
+<p>推荐学习顺序：先修改这个 Mini Spring 项目，确认每个生命周期步骤都能解释清楚；再创建真实 Spring Boot 项目，对照观察相同概念如何由成熟框架实现。</p>
